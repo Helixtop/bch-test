@@ -3,19 +3,18 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ArrowLeft, CheckCircle2, Lock, CalendarIcon } from "lucide-react";
+import { ArrowLeft, CalendarIcon } from "lucide-react";
 import { LearningTracker } from "@/components/daily/LearningTracker";
 import { HabitTracker } from "@/components/daily/HabitTracker";
 import { GrowthMethodTracker } from "@/components/daily/GrowthMethodTracker";
 import { BusinessTracker } from "@/components/daily/BusinessTracker";
 import { supabase } from "@/integrations/supabase/client";
-import { calculateDayCount, formatDayDisplay, getTodayDate } from "@/utils/dateUtils";
-import { Card } from "@/components/ui/card";
+import { calculateDayCount, formatDayDisplay } from "@/utils/dateUtils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { format, isSameDay, parseISO } from "date-fns";
+import { format, isSameDay } from "date-fns";
 
 const DailyInput = () => {
   const navigate = useNavigate();
@@ -23,7 +22,6 @@ const DailyInput = () => {
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(searchParams.get("tab") || "learning");
   const [dayCount, setDayCount] = useState<number>(1);
-  const [isCompleted, setIsCompleted] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [joinedDate, setJoinedDate] = useState<Date | null>(null);
@@ -37,8 +35,6 @@ const DailyInput = () => {
     const checkStatus = async () => {
       try {
         setIsLoading(true);
-        const dateStr = format(selectedDate, "yyyy-MM-dd");
-
         // Fetch profile for start date (only once or if missing)
         if (!joinedDate) {
           const { data: profile } = await supabase
@@ -59,16 +55,6 @@ const DailyInput = () => {
           setDayCount(Math.max(1, dayDiff));
         }
 
-        // Check if daily habit exists for SELECTED date
-        const { data: habit } = await supabase
-          .from("daily_habits")
-          .select("id")
-          .eq("user_id", user.id)
-          .eq("log_date", dateStr)
-          .maybeSingle();
-
-        setIsCompleted(!!habit);
-
       } catch (error) {
         console.error("Error checking daily status:", error);
       } finally {
@@ -80,7 +66,6 @@ const DailyInput = () => {
   }, [user, navigate, selectedDate, joinedDate]); // Re-run when selectedDate changes
 
   const selectedDateStr = format(selectedDate, "yyyy-MM-dd");
-  const isToday = isSameDay(selectedDate, new Date());
 
   if (isLoading && !joinedDate) { // Only full page load on first mount
     return (
@@ -92,13 +77,6 @@ const DailyInput = () => {
       </div>
     );
   }
-
-  // Locked State (Only if completed AND it's today - strictly speaking user can view past days even if completed, but maybe they want to EDIT?
-  // User asked: "he can do his previous day input".
-  // Implementation: If completed, show "Complete" state (ReadOnly). If NOT completed, show Inputs.
-  // We should allow viewing "Complete" state for past days too.
-
-  const showLockedState = isCompleted;
 
   return (
     <div className="min-h-screen bg-transparent">
@@ -140,9 +118,7 @@ const DailyInput = () => {
                     mode="single"
                     selected={selectedDate}
                     onSelect={(date) => date && setSelectedDate(date)}
-                    disabled={(date) =>
-                      date > new Date() || (joinedDate ? date < joinedDate : false)
-                    }
+                    disabled={(date) => date > new Date()}
                     initialFocus
                   />
                 </PopoverContent>
@@ -154,61 +130,30 @@ const DailyInput = () => {
 
       {/* Main Content */}
       <main className="container mx-auto px-4 py-8">
-        {showLockedState ? (
-          <div className="flex items-center justify-center py-12">
-            <Card className="w-full max-w-md text-center p-6 space-y-6 glass-card border-primary/20">
-              <div className="flex justify-center">
-                <div className="bg-primary/10 p-4 rounded-full">
-                  <CheckCircle2 className="w-16 h-16 text-primary" />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <h1 className="text-2xl font-bold">Day {dayCount} Complete!</h1>
-                <p className="text-muted-foreground">
-                  Data for {formatDayDisplay(selectedDate)} has been submitted.
-                </p>
-                {isToday ? (
-                  <p className="text-sm font-medium text-primary">
-                    Come back tomorrow to continue your streak!
-                  </p>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Great job catching up on your history!
-                  </p>
-                )}
-              </div>
-              <div className="pt-4 border-t flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                <Lock className="w-3 h-3" />
-                Entry is locked
-              </div>
-            </Card>
-          </div>
-        ) : (
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 max-w-lg mx-auto mb-8 h-auto gap-2 bg-black/20 p-1">
-              <TabsTrigger value="learning" className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary-foreground">Learning</TabsTrigger>
-              <TabsTrigger value="habits" className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary-foreground">Habits</TabsTrigger>
-              <TabsTrigger value="growth" className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary-foreground">Growth</TabsTrigger>
-              <TabsTrigger value="business" className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary-foreground">Business</TabsTrigger>
-            </TabsList>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 max-w-lg mx-auto mb-8 h-auto gap-2 bg-black/20 p-1">
+            <TabsTrigger value="learning" className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary-foreground">Learning</TabsTrigger>
+            <TabsTrigger value="habits" className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary-foreground">Habits</TabsTrigger>
+            <TabsTrigger value="growth" className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary-foreground">Growth</TabsTrigger>
+            <TabsTrigger value="business" className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary-foreground">Business</TabsTrigger>
+          </TabsList>
 
-            <TabsContent value="learning">
-              <LearningTracker date={selectedDateStr} />
-            </TabsContent>
+          <TabsContent value="learning">
+            <LearningTracker date={selectedDateStr} />
+          </TabsContent>
 
-            <TabsContent value="habits">
-              <HabitTracker date={selectedDateStr} />
-            </TabsContent>
+          <TabsContent value="habits">
+            <HabitTracker date={selectedDateStr} />
+          </TabsContent>
 
-            <TabsContent value="growth">
-              <GrowthMethodTracker date={selectedDateStr} />
-            </TabsContent>
+          <TabsContent value="growth">
+            <GrowthMethodTracker date={selectedDateStr} />
+          </TabsContent>
 
-            <TabsContent value="business">
-              <BusinessTracker date={selectedDateStr} />
-            </TabsContent>
-          </Tabs>
-        )}
+          <TabsContent value="business">
+            <BusinessTracker date={selectedDateStr} />
+          </TabsContent>
+        </Tabs>
       </main>
     </div>
   );
